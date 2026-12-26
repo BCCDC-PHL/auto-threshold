@@ -3,7 +3,7 @@ import logging
 
 from typing import Optional
 
-from auto_analysis.model import Analysis, Config, Pipeline, SequencingRun
+from auto_threshold.model import Analysis, Config, Pipeline, SequencingRun
 
 
 def check_analysis_dependencies_complete(config: Config, analysis: Analysis) -> bool:
@@ -46,9 +46,9 @@ def check_analysis_dependencies_complete(config: Config, analysis: Analysis) -> 
     return all_dependencies_complete
 
 
-def pre_analysis_pipeline_1(config: Config, analysis: Analysis) -> None:
+def pre_analysis_threshold(config: Config, analysis: Analysis) -> None:
     """
-    Set the parameters for an analysis with the first pipeline.
+    Set the parameters for an analysis with threshold.
 
     :param config: Application config.
     :type config: Config
@@ -57,23 +57,7 @@ def pre_analysis_pipeline_1(config: Config, analysis: Analysis) -> None:
     :return: None
     :rtype: None
     """
-    analysis.parameters['fastq_input'] = analysis.sequencing_run.fastq_directory
-    analysis.parameters['prefix'] = analysis.sequencing_run.sequencing_run_id
-
-
-def pre_analysis_pipeline_2(config: Config, analysis: Analysis) -> None:
-    """
-    Set the parameters for an analysis with the second pipeline.
-
-    :param config: Application config.
-    :type config: Config
-    :param analysis: The analysis
-    :type analysis: Analysis
-    :return: None
-    :rtype: None
-    """
-    analysis.parameters['fastq_input'] = analysis.sequencing_run.fastq_directory
-    analysis.parameters['prefix'] = analysis.sequencing_run.sequencing_run_id
+    analysis.parameters['input'] = analysis.samplesheet_path
 
 
 def prepare_analysis(config: Config, sequencing_run: SequencingRun, pipeline: Pipeline) -> Optional[Analysis]:
@@ -101,10 +85,8 @@ def prepare_analysis(config: Config, sequencing_run: SequencingRun, pipeline: Pi
         parameters={**pipeline.parameters, 'outdir': outdir},
     )
 
-    if pipeline.name == 'BCCDC-PHL/pipeline-1':
-        pre_analysis_pipeline_1(config, analysis)
-    elif pipeline.name == 'BCCDC-PHL/pipeline-2':
-        pre_analysis_pipeline_2(config, analysis)
+    if pipeline.short_name == 'threshold':
+        pre_analysis_threshold(config, analysis)
     else:
         logging.error({
             "event_type": "pipeline_not_supported",

@@ -47,7 +47,7 @@ def make_log_handler(log_file: Optional[str] = None, log_retention_days: int = 9
 
     If a log file is given, logs are appended to it (so restarting doesn't overwrite
     it), and it's rotated at midnight. Rotated logs are named with the date they
-    cover (eg. 'auto-analysis.log.jsonl.2026-10-05').
+    cover (eg. 'auto-threshold.log.jsonl.2026-10-05').
 
     :param log_file: Path to the log file. If None, log to stderr.
     :type log_file: Optional[str]

@@ -1,114 +1,109 @@
-# Auto Analysis Template
+# auto-threshold
 
-This repo is intended as a starter template that can be used to create new nextflow-based analysis automation tools. It follows the 
-conventions used by our [auto-ncov](https://github.com/BCCDC-PHL/auto-ncov), [auto-cpo](https://github.com/BCCDC-PHL/auto-cpo) 
-and [auto-flu](https://github.com/BCCDC-PHL/auto-flu) tools, and several others.
+Runs the [threshold](https://github.com/BCCDC-PHL/threshold) QC pipeline on Illumina and Oxford Nanopore sequencing runs, after they've been uploaded and have had their run-level QC check.
 
-# Usage
+It's a service that scans for new sequencing runs repeatedly, and analyzes them one at a time. For each one, it makes the pipeline's samplesheet, using a small lookup table that says what type of samples each project has.
+Results are written where [threshold-qc-collector](https://github.com/BCCDC-PHL/threshold-qc-collector) looks for them.
 
-1. "Import" into a separate GitHub repo
-Start by "Importing" this repo on GitHub into a separate repo with a uniqe name (BCCDC-PHL/auto-<YOUR_PROJECT>).
-Using the "Import" function as opposed to "forking" the repo allows the new repo to diverge freely from this codebase
-without any ongoing connection between them.
+It's based on [auto-analysis-template](https://github.com/BCCDC-PHL/auto-analysis-template).
 
-2. "Clone" the repo onto your development system
-Run:
+# Installation
 
 ```
-git clone git@github.com:BCCDC-PHL/auto-<YOUR_PROJECT>.git
-cd auto-<YOUR_PROJECT>
-```
-
-3. Rename the entry point script
-
-Edit the `setup.py` file:
-
-```python
-entry_points={
-    "console_scripts": [
-        "auto-analysis = auto_analysis.__main__:main",
-    ]
-},
-```
-
-
-```python
-entry_points={
-    "console_scripts": [
-        "auto-<YOUR_PROJECT> = auto_analysis.__main__:main",
-    ]
-},
-```
-
-**Optional**: You may want to rename the `auto_analysis` module itself. If you do that, then you'll need to edit any imports or
-references in the codebase to match the change, including `packages` and `package_data` in `setup.py`.
-
-4. Create and activate a conda environment
-
-Create a conda environment that can be used for development of your tool. You should only need python (3.12 or later) & pip to get started.
-
-```
-conda create -n auto-<YOUR_PROJECT> "python>=3.12" pip
-```
-
-Activate the conda env:
-
-```
-conda activate auto-<YOUR_PROJECT>
-```
-
-5. Install this codebase in 'editable' mode.
-
-Run:
-
-```
+conda create -n auto-threshold "python>=3.12" pip
+conda activate auto-threshold
 pip install -e .
 ```
 
-Now any changes made to the codebase will automatically be reflected in the program when it is run.
+It also needs:
 
-6. Prepare a `dev-config.json` file
+- `nextflow`, and conda, docker or apptainer to run the pipeline with
+- The `nf-bccdc-provenance` nextflow plugin, which must be built from threshold's repo (see its README)
+- A clone of threshold, for its `scripts/make_samplesheet.py`. Use the same version as the pipeline
 
-Copy the `config_template.json` file to create a `dev-config.json`
-
-```
-cp config_template.json dev-config.json
-```
-
-Edit the `dev-config.json` file to point to the input & output locations you'd like to use while developing your tool.
-
-If you'd like to take advantage of the analysis notification system then you'll also need a valid notification config file.
-A `notification_config_template.json` file has been provided. Fill it out and reference it from your `dev-config.json`.
-
-7. Run the auto-analysis tool
+# Usage
 
 ```
-auto-<YOUR_PROJECT> --config dev-config.json
+auto-threshold --config config.json
 ```
 
-Add `--once` to run a single scan and then exit, which is convenient during development.
+Use `--once` to run a single scan and then exit.
 
-You should see [JSON Lines-formatted](https://jsonlines.org/) logging output similar to:
+# Configuration
+
+Copy [`config_template.json`](config_template.json) and edit it. The config is reloaded before each scan and each analysis, so there's no need to restart after changing it.
+
+| Config | Description |
+|---|---|
+| `run_parent_dirs` | List of directories that contain sequencing run directories. Subdirectories aren't searched, so if there's one for each instrument or year, list them all |
+| `analysis_output_dir` | Results are written to `<analysis_output_dir>/<SEQUENCING_RUN_ID>/threshold-v0.1-output`. It's the collector's `analysis_by_run_dir` |
+| `analysis_work_dir` | Directory for nextflow's work directories |
+| `make_samplesheet_script` | Path to threshold's `scripts/make_samplesheet.py` |
+| `sample_types_file` | Path to the lookup table of sample types (see below) |
+| `default_sample_type` | Sample type for projects that aren't in the lookup table (default: none) |
+| `project_translations_file` | Path to a CSV of project IDs to replace, with `samplesheet_project_id` and `translated_project_id` columns (optional) |
+| `excluded_runs_list` | Path to a file with one sequencing run ID per line. These aren't analyzed. Anything after a `#` or a comma is ignored (optional) |
+| `nextflow_profile` | Profile to run the pipeline with (default: `conda`) |
+| `conda_cache_dir`, `apptainer_cache_dir` | Where nextflow keeps conda environments and apptainer images (optional) |
+| `scan_interval_seconds` | Time to wait between scans (default: 3600) |
+| `analyze_runs_in_reverse_order` | Analyze the newest sequencing runs first (default: `false`) |
+| `notification` | Settings for notification emails. See also `notification_config_template.json` |
+| `pipelines` | The pipeline, its version and its parameters. Set `delete_work_dir` to `false` to keep its work directories, or `nextflow_version` to use a specific version of nextflow |
+
+Use absolute paths in the pipeline's parameters. Always set `reference_genome_cache_dir`: by default it's in the work directory, which is deleted.
+
+threshold doesn't have a release yet. Until it does, use a branch name as the version (eg. `main`, which writes to `threshold-main-output`). Nextflow doesn't update a branch that it's already downloaded, so run `nextflow pull BCCDC-PHL/threshold -r main` to update it.
+
+## Sample types
+
+`sample_types_file` has one row for each project (see [`sample_types_template.csv`](sample_types_template.csv)):
+
+```csv
+project_id,sample_type
+routine_testing,isolate
+environmental_surveillance,metagenomic
+assay_development,skip
+```
+
+- The sample types are the ones that threshold supports: `isolate`, `metagenomic`, `amplicon_16s`, `amplicon_tiling`, `amplicon_targeted` or `unknown`. Use `skip` to leave a project's samples out.
+- If a sequencing run has a project that isn't in the file, and there's no `default_sample_type`, it isn't analyzed. `make_samplesheet_failed` is logged, with the names of the projects. It's analyzed on the next scan after they've been added.
+- With a `default_sample_type`, it's analyzed, and a warning is logged.
+- Changing the file doesn't affect sequencing runs that have already been analyzed.
+- If all of a sequencing run's projects are skipped, there's nothing to analyze, and the error is logged on every scan. Add the sequencing run to `excluded_runs_list` to stop that.
+
+Expected species, reference genomes, databases and QC criteria for each project aren't in this file. threshold has its own files for those (eg. `project_expected_taxids`), which are set in the pipeline's `parameters`.
+
+# Which sequencing runs are analyzed
+
+A sequencing run is analyzed if:
+
+- Its directory name is a NextSeq, MiSeq i100, GridION or PromethION run ID. MiSeq isn't supported, because `make_samplesheet.py` doesn't support it
+- It contains `upload_complete.json` and `qc_check_complete.json`. The result of the QC check doesn't matter: sequencing runs that failed are analyzed too
+- It isn't in the `excluded_runs_list`
+- It hasn't been analyzed already with the same minor version of the pipeline
+
+**This includes old sequencing runs**, so before starting the service for the first time, add any that you don't want analyzed to the `excluded_runs_list`.
+
+# Outputs
+
+These are added to the pipeline's outputs:
 
 ```
-{"timestamp": "2025-06-02T16:05:20.315", "level": "INFO", "module": "__main__", "function_name": "main", "line_num": 163, "message": {"event_type": "config_loaded", "config_file": "/path/to/dev-config.json"}}
-{"timestamp": "2025-06-02T16:05:20.315", "level": "INFO", "module": "core", "function_name": "scan", "line_num": 114, "message": {"event_type": "scan_start"}}
-{"timestamp": "2025-06-02T16:05:20.318", "level": "INFO", "module": "__main__", "function_name": "run_scan", "line_num": 145, "message": {"event_type": "scan_complete", "scan_duration_seconds": 0.003}}
+<analysis_output_dir>/<SEQUENCING_RUN_ID>/threshold-v0.1-output/
+├── analysis_complete.json                 # See 'Analysis status'
+├── qc_check_complete.json                 # Link to the run-level QC check
+├── <SEQUENCING_RUN_ID>_samplesheet.csv    # The samplesheet that was used
+└── <SEQUENCING_RUN_ID>_threshold_*        # Nextflow's log, trace, report and timeline
 ```
 
-The formatting of these log messages is important for compatibility with our [Genomics Services Monitor](https://github.com/BCCDC-PHL/genomics-services-monitor). When adding logging to your project, please ensure that:
+# Logging
 
-1. Each line is a valid JSON-formatted object
-2. It includes the keys: `timestamp`, `level`, `module`, `function_name`, `line_num`, `message`
-3. The value for the `message` key is a valid JSON-formatted object.
-
-This is taken care of by the `JsonLinesFormatter` in `auto_analysis/jsonl_logging.py`. Pass a dict with an `event_type` key as the log message (don't call `json.dumps` yourself).
-Use `logging.exception({...})` inside an `except` block to include the traceback under a top-level `exception` key, alongside `message`.
+Logs are in [JSON Lines](https://jsonlines.org/) format, for compatibility with our [Genomics Services Monitor](https://github.com/BCCDC-PHL/genomics-services-monitor).
 
 ## Log files
 
 By default, logs are written to stderr. Use `--log-file` to append them to a file instead, which is rotated at midnight.
-Rotated logs are named with the date they cover (eg. `auto-analysis.log.jsonl.2026-10-05`). The last 90 are kept, which can be changed with `--log-retention-days`.
+Rotated logs are named with the date they cover (eg. `auto-threshold.log.jsonl.2026-10-05`). The last 90 are kept, which can be changed with `--log-retention-days`.
 
 ## Analysis status
 
@@ -126,10 +121,10 @@ Only run one instance of the service for each `analysis_output_dir`.
 ## Errors
 
 If a sequencing run can't be analyzed for some other reason (eg. nextflow can't be started), it's logged as `analyze_sequencing_run_failed`, and tried again at the next scan.
-If a whole scan fails (eg. the fastq directory is unavailable), it's logged as `scan_failed`, and tried again after `scan_interval_seconds`.
+If one of the `run_parent_dirs` is unavailable, it's logged as `scan_run_parent_dir_failed`, and the others are still scanned. If none of them are available, or a whole scan fails for some other reason, it's logged as `scan_failed`, and tried again after `scan_interval_seconds`.
 If the config is invalid at startup, the service logs `load_config_failed` and exits with status 1. If it becomes invalid later, the last valid config is used.
 
-Notification emails are sent when at least one pipeline has completed for a sequencing run, if `send_notification_emails` is `true` in the config.
+Notification emails are sent when an analysis has completed, if `send_notification_emails` is `true` in the config.
 
 ## Shutdown
 
@@ -138,48 +133,24 @@ Nextflow is given 2 minutes to cancel its jobs. A second signal kills it immedia
 
 ## Running as a service
 
-[`systemd/auto-analysis.service`](systemd/auto-analysis.service) runs the tool as a systemd user service, using the [`systemd/start-auto-analysis`](systemd/start-auto-analysis) script to activate
-the conda environment, so that `nextflow` and `conda` are available. Rename both files, and the names and paths in them, to match your project. Then install and start the service:
+[`systemd/auto-threshold.service`](systemd/auto-threshold.service) runs the tool as a systemd user service, using the [`systemd/start-auto-threshold`](systemd/start-auto-threshold) script to activate
+the conda environment. `nextflow` must be on the `PATH` there too. The config is read from `~/.config/auto-threshold/config.json`. To install and start the service:
 
 ```
 mkdir -p ~/bin ~/.config/systemd/user
-cp systemd/start-auto-<YOUR_PROJECT> ~/bin/
-cp systemd/auto-<YOUR_PROJECT>.service ~/.config/systemd/user/
+cp systemd/start-auto-threshold ~/bin/
+cp systemd/auto-threshold.service ~/.config/systemd/user/
 systemctl --user daemon-reload
-systemctl --user enable auto-<YOUR_PROJECT>
-systemctl --user restart auto-<YOUR_PROJECT>
+systemctl --user enable auto-threshold
+systemctl --user restart auto-threshold
 ```
 
 For the service to run while the user isn't logged in, lingering must be enabled for the user (`loginctl enable-linger`).
 
-8. Edit the codebase to suit the needs of your project.
-
-The code distinguishes between these entities, which are defined in `model.py`:
-
-| Entity | Meaning |
-|---|---|
-| `SequencingRun` | The output of a sequencer, with an ID, a directory of fastq files and an instrument type |
-| `Pipeline` | A nextflow pipeline that sequencing runs are analyzed with, as defined in the config |
-| `Analysis` | One pipeline, applied to one sequencing run. It has its own parameters, output directory and work directory |
-
-A sequencing run has several analyses if there are several pipelines in the config. To avoid confusion, use "sequencing run" and "analysis" in
-your code, rather than "run" on its own. If your tool can analyze a sequencing run in several ways (eg. short-read or hybrid assembly), add a field for that to `Analysis`.
-
-The places you're most likely to need to change are:
-
-| What | Where |
-|---|---|
-| Config settings | `Config` in `model.py`. Fields without a default are required, and keys with no field are ignored |
-| Which sequencing runs are recognized | `InstrumentType` in `model.py`, and `SEQUENCING_RUN_ID_REGEX_BY_INSTRUMENT_TYPE` in `instrument.py` |
-| When a sequencing run is ready to analyze | `find_sequencing_runs` in `core.py` |
-| Parameters for each pipeline | `pre_analysis.py` |
-| What to do after each pipeline completes | `post_analysis.py` |
-| Notification emails | `_collect_email_data` in `notification.py`, and `templates/` |
-
-Use `sequencing_run.instrument_type` or `sequencing_run.platform` for anything that depends on how it was sequenced.
-
-9. Run the tests
+# Development
 
 ```
 python -m unittest
 ```
+
+The tests use fake versions of nextflow and `make_samplesheet.py`, so they don't need threshold.

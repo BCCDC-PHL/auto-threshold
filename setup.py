@@ -2,13 +2,13 @@ from setuptools import setup, find_namespace_packages
 
 
 setup(
-    name='auto-analysis-template',
+    name='auto-threshold',
     version='0.1.0',
-    packages=find_namespace_packages(include=['auto_analysis', 'auto_analysis.*']),
+    packages=find_namespace_packages(include=['auto_threshold', 'auto_threshold.*']),
     python_requires='>=3.12',
     entry_points={
         "console_scripts": [
-            "auto-analysis = auto_analysis.__main__:main",
+            "auto-threshold = auto_threshold.__main__:main",
         ]
     },
     scripts=[],
@@ -18,11 +18,11 @@ setup(
         
     ],
     package_data={
-        "auto_analysis": ["templates/*.html"],
+        "auto_threshold": ["templates/*.html"],
     },
     include_package_data=True,
-    description='Automated analysis of sequence data',
-    url='https://github.com/BCCDC-PHL/auto-analysis-template',
+    description='Automated analysis of sequencing runs with the threshold pipeline',
+    url='https://github.com/BCCDC-PHL/auto-threshold',
     author='',
     author_email='',
     keywords=[],

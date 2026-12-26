@@ -1,6 +1,7 @@
 import json
 import logging
 import os
+import shutil
 import signal
 import socket
 import subprocess
@@ -13,22 +14,37 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import auto_analysis.__main__ as main
-import auto_analysis.analysis as analysis
-import auto_analysis.config
-import auto_analysis.core as core
-import auto_analysis.fastq as fastq
+import auto_threshold.__main__ as main
+import auto_threshold.analysis as analysis
+import auto_threshold.config
+import auto_threshold.core as core
+import auto_threshold.notification as notification
 
-from auto_analysis.instrument import determine_instrument_type
-from auto_analysis.model import Analysis, AnalysisStatus, Config, InstrumentType, SequencingRun
-from auto_analysis.pre_analysis import prepare_analysis
+from auto_threshold.instrument import determine_instrument_type
+from auto_threshold.model import Analysis, AnalysisStatus, Config, InstrumentType, SequencingRun
+from auto_threshold.pre_analysis import prepare_analysis
+from auto_threshold.samplesheet import make_samplesheet
 
-RUN_1 = '240101_M00123_0001_000000000-ABCDE'
-RUN_2 = '240102_M00123_0002_000000000-ABCDE'
+RUN_1 = '240101_VH00123_1_AAAAAAAAA'
+RUN_2 = '240102_VH00123_2_AAAAAAAAA'
+
+SAMPLESHEET = 'sample,fastq_1\nsample-1,/sample-1_R1.fastq.gz\n'
+
+# Stands in for threshold's make_samplesheet.py. Records its arguments, and fails if the sample types file is empty.
+FAKE_MAKE_SAMPLESHEET = f'''
+import json, os, sys
+with open(os.path.join(os.path.dirname(__file__), 'samplesheet_calls.txt'), 'a') as f:
+    print(json.dumps(sys.argv[1:]), file=f)
+if not os.path.getsize(sys.argv[sys.argv.index('--sample-types') + 1]):
+    sys.exit('error: projects on this run that sample_types.csv does not list')
+print('warning: a sample has no fastq files', file=sys.stderr)
+print({SAMPLESHEET!r}, end='')
+'''
 
 # Records each time it's called, then does whatever the 'nextflow_script' file says.
 FAKE_NEXTFLOW = '''#!/bin/bash
 echo "$@" >> "$FAKE_NEXTFLOW_DIR/calls.txt"
+env | grep ^NXF_ | sort > "$FAKE_NEXTFLOW_DIR/env.txt"
 echo "nextflow output"
 source "$FAKE_NEXTFLOW_DIR/nextflow_script"
 '''
@@ -43,11 +59,12 @@ class AutoAnalysisTestCase(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.dir = tmp.name
         self.config = {
-            'fastq_by_run_dir': os.path.join(self.dir, 'fastq'),
+            'run_parent_dirs': [os.path.join(self.dir, 'runs')],
             'analysis_output_dir': os.path.join(self.dir, 'output'),
             'analysis_work_dir': os.path.join(self.dir, 'work'),
-            'conda_cache_dir': os.path.join(self.dir, 'conda'),
-            'pipelines': [self.pipeline('pipeline-1')],
+            'make_samplesheet_script': self.write('make_samplesheet.py', FAKE_MAKE_SAMPLESHEET),
+            'sample_types_file': self.write('sample_types.csv', 'project_id,sample_type\n'),
+            'pipelines': [self.pipeline('threshold')],
         }
         self.write_config()
 
@@ -90,21 +107,25 @@ class AutoAnalysisTestCase(unittest.TestCase):
     def nextflow(self, script):
         self.write('nextflow_script', script)
 
-    def num_calls(self):
+    def num_calls(self, filename='calls.txt'):
         try:
-            with open(os.path.join(self.dir, 'calls.txt')) as f:
+            with open(os.path.join(self.dir, filename)) as f:
                 return len(f.readlines())
         except FileNotFoundError:
             return 0
 
     def add_run(self, run_id):
-        self.write(f'fastq/{run_id}/symlinks_complete.json', '{}')
+        self.write(f'runs/{run_id}/upload_complete.json', '{}')
+        self.write(f'runs/{run_id}/qc_check_complete.json', '{}')
 
-    def outdir(self, run_id=RUN_1, pipeline='pipeline-1'):
+    def outdir(self, run_id=RUN_1, pipeline='threshold'):
         return os.path.join(self.config['analysis_output_dir'], run_id, f'{pipeline}-v0.1-output')
 
     def assert_complete(self, *args, **kwargs):
         self.assertTrue(os.path.exists(os.path.join(self.outdir(*args, **kwargs), 'analysis_complete.json')))
+
+    def output_files(self):
+        return sorted(os.listdir(self.outdir()))
 
     def work_dirs(self):
         try:
@@ -113,7 +134,7 @@ class AutoAnalysisTestCase(unittest.TestCase):
             return []
 
     def scan(self, stop=None):
-        main.run_scan(self.config_path, auto_analysis.config.load_config(self.config_path), stop or threading.Event())
+        main.run_scan(self.config_path, auto_threshold.config.load_config(self.config_path), stop or threading.Event())
 
     def read_status_file(self, filename, **kwargs):
         with open(os.path.join(self.outdir(**kwargs), filename)) as f:
@@ -124,7 +145,7 @@ class TestAnalyzeSequencingRun(AutoAnalysisTestCase):
     def test_successful_pipeline(self):
         self.add_run(RUN_1)
         self.scan()
-        self.assertEqual(['analysis_complete.json'], os.listdir(self.outdir()))
+        self.assertEqual([f'{RUN_1}_samplesheet.csv', 'analysis_complete.json', 'qc_check_complete.json'], self.output_files())
         self.assertEqual([], self.work_dirs())
         self.scan()
         self.assertEqual(1, self.num_calls())
@@ -144,8 +165,7 @@ class TestAnalyzeSequencingRun(AutoAnalysisTestCase):
         self.nextflow('exit 0')
         self.scan()
         self.assertEqual(2, self.num_calls())
-        os.remove(os.path.join(self.outdir(), 'analysis_failed.json'))
-        os.rmdir(self.outdir())
+        shutil.rmtree(self.outdir())
         self.scan()
         self.assertEqual(3, self.num_calls())
         self.assert_complete()
@@ -158,7 +178,7 @@ class TestAnalyzeSequencingRun(AutoAnalysisTestCase):
             with self.subTest(existing=existing):
                 path = self.write(f'{existing}-dir/keep.txt', '')
                 a = Analysis(
-                    sequencing_run=SequencingRun(RUN_1, config.fastq_by_run_dir / RUN_1, InstrumentType.miseq),
+                    sequencing_run=SequencingRun(RUN_1, config.run_parent_dirs[0] / RUN_1, InstrumentType.nextseq),
                     pipeline=config.pipelines[0],
                     outdir=Path(self.dir, 'out-dir' if existing == 'out' else 'new-out'),
                     work_dir=Path(self.dir, 'work-dir' if existing == 'work' else 'new-work'),
@@ -179,20 +199,16 @@ class TestAnalyzeSequencingRun(AutoAnalysisTestCase):
         self.assert_complete()
 
     def test_dependencies(self):
-        dependency = {'pipeline_name': 'BCCDC-PHL/pipeline-1', 'pipeline_version': 'v0.1.0'}
-        self.config['pipelines'].append(self.pipeline('pipeline-2', [dependency]))
+        dependency = {'pipeline_name': 'BCCDC-PHL/other', 'pipeline_version': 'v0.1.0'}
+        self.config['pipelines'] = [self.pipeline('threshold', [dependency])]
         self.write_config()
         self.add_run(RUN_1)
-        self.nextflow('exit 1')
         self.scan()
-        self.assertEqual(1, self.num_calls())
-        self.assertFalse(os.path.exists(self.outdir(pipeline='pipeline-2')))
+        self.assertEqual(0, self.num_calls())
 
-        os.remove(os.path.join(self.outdir(), 'analysis_failed.json'))
-        os.rmdir(self.outdir())
-        self.nextflow('exit 0')
+        self.write(os.path.join(self.outdir(pipeline='other'), 'analysis_complete.json'), '{}')
         self.scan()
-        self.assert_complete(pipeline='pipeline-2')
+        self.assert_complete()
 
     def test_failure_for_one_sequencing_run_does_not_stop_the_scan(self):
         self.add_run(RUN_1)
@@ -230,22 +246,130 @@ class TestNotification(AutoAnalysisTestCase):
         self.send_notification_email.assert_not_called()
 
 
+    def test_email_body(self):
+        config = Config.from_dict(self.config)
+        a = prepare_analysis(config, SequencingRun(RUN_1, Path(self.dir), InstrumentType.nextseq), config.pipelines[0])
+        self.write(os.path.join(self.outdir(), 'summary', 'sample_summary.csv'), (
+            'sample,project_id,sylph_top_species_name,sylph_verdict,speccheck_overall_qc\n'
+            'sample-1,project-1,Escherichia coli,match,PASS\n'))
+        email_data = notification._collect_email_data(a)
+        email = notification._prepare_email_body(email_data, {'sender_email': 'a@example.org', 'recipient_email_addresses': []})['email']
+        self.assertIn(RUN_1, email['subject'])
+        self.assertIn('results for 1 library.', email['body'])
+        self.assertIn('Escherichia coli', email['body'])
+        self.assertIn('<td class="qc-pass">PASS</td>', email['body'])
+
+
 class TestPrepareAnalysis(AutoAnalysisTestCase):
     def test_pipeline_is_not_modified(self):
         self.config['pipelines'][0]['parameters'] = {'min_depth': 10, 'outdir': None}
         config = Config.from_dict(self.config)
         pipeline = config.pipelines[0]
         for sequencing_run_id in [RUN_1, RUN_2]:
-            sequencing_run = SequencingRun(sequencing_run_id, config.fastq_by_run_dir / sequencing_run_id, InstrumentType.miseq)
+            sequencing_run = SequencingRun(sequencing_run_id, config.run_parent_dirs[0] / sequencing_run_id, InstrumentType.nextseq)
             a = prepare_analysis(config, sequencing_run, pipeline)
             self.assertEqual(AnalysisStatus.not_started, analysis.get_analysis_status(a))
             self.assertEqual({
                 'min_depth': 10,
                 'outdir': Path(self.outdir(sequencing_run_id)),
-                'fastq_input': sequencing_run.fastq_directory,
-                'prefix': sequencing_run_id,
+                'input': Path(self.outdir(sequencing_run_id), f'{sequencing_run_id}_samplesheet.csv'),
             }, a.parameters)
         self.assertEqual({'min_depth': 10, 'outdir': None}, pipeline.parameters)
+
+    def test_unsupported_pipeline(self):
+        self.config['pipelines'] = [self.pipeline('other')]
+        self.write_config()
+        self.add_run(RUN_1)
+        self.scan()
+        self.assertEqual(0, self.num_calls())
+
+
+class TestInputs(AutoAnalysisTestCase):
+    def test_samplesheet_and_qc_check(self):
+        self.add_run(RUN_1)
+        self.write(f'runs/{RUN_1}/qc_check_complete.json', '{"overall_pass_fail": "FAIL"}')
+        self.scan()
+        with open(os.path.join(self.outdir(), f'{RUN_1}_samplesheet.csv')) as f:
+            self.assertEqual(SAMPLESHEET, f.read())
+        self.assertEqual({'overall_pass_fail': 'FAIL'}, self.read_status_file('qc_check_complete.json'))
+        with open(os.path.join(self.dir, 'calls.txt')) as f:
+            self.assertIn(f"--input {self.outdir()}/{RUN_1}_samplesheet.csv", f.read())
+
+        # It isn't made again for a sequencing run that's been analyzed.
+        self.scan()
+        self.assertEqual(1, self.num_calls('samplesheet_calls.txt'))
+
+    def test_waits_until_a_samplesheet_can_be_made(self):
+        self.add_run(RUN_1)
+        self.write('sample_types.csv', '')
+        with self.assertLogs(level='ERROR') as logs:
+            logging.disable(logging.NOTSET)
+            self.scan()
+        logging.disable(logging.CRITICAL)
+        self.assertEqual('make_samplesheet_failed', logs.records[0].msg['event_type'])
+        self.assertEqual('error: projects on this run that sample_types.csv does not list', logs.records[0].msg['error'])
+        self.assertEqual(0, self.num_calls())
+        self.assertFalse(os.path.exists(self.outdir()))
+        self.assertEqual([], self.work_dirs())
+
+        self.write('sample_types.csv', 'project_id,sample_type\n')
+        self.scan()
+        self.assert_complete()
+
+    def test_script_options(self):
+        run_dir = os.path.join(self.dir, 'runs', RUN_1)
+        sequencing_run = SequencingRun(RUN_1, Path(run_dir), InstrumentType.nextseq)
+        types = ['--sample-types', self.config['sample_types_file']]
+        make_samplesheet(Config.from_dict(self.config), sequencing_run)
+        make_samplesheet(Config.from_dict({
+            **self.config, 'default_sample_type': 'unknown', 'project_translations_file': '/translations.csv',
+        }), sequencing_run)
+        with open(os.path.join(self.dir, 'samplesheet_calls.txt')) as f:
+            self.assertEqual([
+                [run_dir, *types],
+                [run_dir, *types, '--default-sample-type', 'unknown', '--project-translations', '/translations.csv'],
+            ], [json.loads(line) for line in f])
+
+    def test_nextflow_environment(self):
+        self.config.update({'conda_cache_dir': '/conda', 'nextflow_profile': 'apptainer', 'apptainer_cache_dir': '/images'})
+        self.config['pipelines'][0]['nextflow_version'] = '25.10.4'
+        self.write_config()
+        self.add_run(RUN_1)
+        self.scan()
+        with open(os.path.join(self.dir, 'env.txt')) as f:
+            env = f.read().split()
+        for setting in ['NXF_APPTAINER_CACHEDIR=/images', 'NXF_CONDA_CACHEDIR=/conda', 'NXF_VER=25.10.4']:
+            self.assertIn(setting, env)
+        with open(os.path.join(self.dir, 'calls.txt')) as f:
+            self.assertIn('-profile apptainer', f.read())
+
+
+class TestFindSequencingRuns(AutoAnalysisTestCase):
+    def found(self):
+        config = auto_threshold.config.load_config(self.config_path)
+        return [sequencing_run.sequencing_run_id for sequencing_run in core.scan(config) if sequencing_run is not None]
+
+    def test_waits_for_upload_and_qc_check(self):
+        for filename in ['upload_complete.json', 'qc_check_complete.json']:
+            with self.subTest(missing=filename):
+                self.add_run(RUN_1)
+                os.remove(os.path.join(self.dir, 'runs', RUN_1, filename))
+                self.assertEqual([], self.found())
+        self.add_run(RUN_1)
+        self.assertEqual([RUN_1], self.found())
+
+    def test_excluded_runs(self):
+        self.add_run(RUN_1)
+        self.add_run(RUN_2)
+        self.config['excluded_runs_list'] = self.write('excluded.csv', f'# comment\n\n{RUN_1},reason\n')
+        self.write_config()
+        self.assertEqual([RUN_2], self.found())
+
+    def test_unavailable_run_parent_dir(self):
+        self.add_run(RUN_1)
+        self.config['run_parent_dirs'].insert(0, os.path.join(self.dir, 'unavailable'))
+        self.write_config()
+        self.assertEqual([RUN_1], self.found())
 
 
 class TestInterruptedAnalysis(AutoAnalysisTestCase):
@@ -261,7 +385,7 @@ class TestInterruptedAnalysis(AutoAnalysisTestCase):
         self.add_run(RUN_1)
         self.add_in_progress()
         self.scan()
-        self.assertEqual(['analysis_complete.json'], os.listdir(self.outdir()))
+        self.assertEqual([f'{RUN_1}_samplesheet.csv', 'analysis_complete.json', 'qc_check_complete.json'], self.output_files())
         self.assertEqual([], self.work_dirs())
 
     def test_analysis_that_may_be_running_is_left_alone(self):
@@ -278,12 +402,12 @@ class TestInterruptedAnalysis(AutoAnalysisTestCase):
         self.write(os.path.join(self.outdir(), 'results.csv'), '')
         self.scan()
         self.assertEqual(0, self.num_calls())
-        self.assertEqual(['results.csv'], os.listdir(self.outdir()))
+        self.assertEqual(['results.csv'], self.output_files())
 
 
 class TestSignalHandlers(unittest.TestCase):
     def run_script(self, script):
-        script = 'import logging, os, signal, sys, threading\nfrom auto_analysis.__main__ import install_signal_handlers\n' + script
+        script = 'import logging, os, signal, sys, threading\nfrom auto_threshold.__main__ import install_signal_handlers\n' + script
         result = subprocess.run(
             [sys.executable, '-W', 'ignore', '-c', script],
             cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))), timeout=30)
@@ -319,7 +443,7 @@ sys.exit(0 if stop.wait(5) else 1)
 class TestService(AutoAnalysisTestCase):
     def start(self, *args):
         process = subprocess.Popen(
-            [sys.executable, '-m', 'auto_analysis', '--config', self.config_path, *args],
+            [sys.executable, '-m', 'auto_threshold', '--config', self.config_path, *args],
             stderr=subprocess.PIPE, text=True)
         self.addCleanup(process.stderr.close)
         self.addCleanup(process.wait)
@@ -395,24 +519,25 @@ class TestService(AutoAnalysisTestCase):
 class TestConfig(AutoAnalysisTestCase):
     def test_config_template(self):
         path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'config_template.json')
-        config = auto_analysis.config.load_config(path)
-        self.assertEqual('routine-assembly-v0.4-output', config.pipelines[1].output_dirname)
-        self.assertEqual('basic-sequence-qc-v0.3-output', config.pipelines[1].dependencies[0].output_dirname)
-        self.assertEqual([], config.pipelines[0].dependencies)
+        config = auto_threshold.config.load_config(path)
+        # threshold-qc-collector looks for this
+        self.assertEqual('threshold-v0.1-output', config.pipelines[0].output_dirname)
+        self.assertIsNone(config.default_sample_type)
+        self.assertIsNone(config.excluded_runs_list)
 
     def test_notification_system_config(self):
         self.config['notification'] = {'system_config_file': self.write('n.json', '{"client_id": "x"}')}
         self.write_config()
-        self.assertEqual('x', auto_analysis.config.load_config(self.config_path).notification['client_id'])
+        self.assertEqual('x', auto_threshold.config.load_config(self.config_path).notification['client_id'])
 
     def test_invalid_values(self):
-        for key, value in [('fastq_by_run_dir', ''), ('pipelines', []), ('pipelines', [self.pipeline('a/b')]),
+        for key, value in [('run_parent_dirs', []), ('run_parent_dirs', '/runs'), ('pipelines', []), ('pipelines', [self.pipeline('a/b')]),
                            ('scan_interval_seconds', 0), ('scan_interval_seconds', 'nan'), ('scan_interval_seconds', 1e12)]:
             with self.subTest(key=key, value=value), self.assertRaises(ValueError):
                 Config.from_dict({**self.config, key: value})
 
     def test_invalid_config_is_ignored_on_reload(self):
-        config = auto_analysis.config.load_config(self.config_path)
+        config = auto_threshold.config.load_config(self.config_path)
         self.write('config.json', '{}')
         self.assertIs(config, main.reload_config(self.config_path, config))
 
@@ -420,11 +545,11 @@ class TestConfig(AutoAnalysisTestCase):
 class TestInstrument(AutoAnalysisTestCase):
     # In date order
     RUNS = [
-        ('240101_M00123_0001_000000000-ABCDE', 'miseq', 'illumina'),
         ('20240201_SH00123_0001_ASC2139476-SC3', 'i100', 'illumina'),
         ('240301_VH00123_1_AAAAAAAAA', 'nextseq', 'illumina'),
         ('20240401_1200_X1_FAX12345_abcdef12', 'gridion', 'nanopore'),
         ('20240501_1200_P2S_00123-1_PAX12345_abcdef12', 'promethion', 'nanopore'),
+        ('20240601_1200_P2S_00123-A_PAX12345_abcdef12', 'promethion', 'nanopore'),
     ]
 
     def test_determine_instrument_type(self):
@@ -437,18 +562,11 @@ class TestInstrument(AutoAnalysisTestCase):
         for run_id, _, _ in self.RUNS:
             self.add_run(run_id)
         self.add_run('not-a-run')
-        os.makedirs(os.path.join(self.dir, 'fastq', '240601_M00123_0001_000000000-ABCDE'))
         run_ids = [run_id for run_id, _, _ in self.RUNS]
         for reverse in [False, True]:
             config = Config.from_dict({**self.config, 'analyze_runs_in_reverse_order': reverse})
             found = [sequencing_run.sequencing_run_id for sequencing_run in core.scan(config) if sequencing_run is not None]
             self.assertEqual(run_ids[::-1] if reverse else run_ids, found)
-
-
-class TestFastq(unittest.TestCase):
-    def test_estimate_read_length(self):
-        for length, expected in [(76, 100), (149, 150), (190, 200), (250, 250)]:
-            self.assertEqual(expected, fastq.estimate_read_length([{'seq': 'A' * length}]))
 
 
 if __name__ == '__main__':

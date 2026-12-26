@@ -3,16 +3,16 @@ import os
 
 from pathlib import Path
 
-from auto_analysis.model import Config
+from auto_threshold.model import Config
 
 
 def load_config(config_path: Path) -> Config:
     """
-    Load auto-analysis config.
+    Load auto-threshold config.
 
-    :param config_path: Path to auto-analysis config file.
+    :param config_path: Path to auto-threshold config file.
     :type config_path: Path
-    :return: Parsed auto-analysis config
+    :return: Parsed auto-threshold config
     :rtype: Config
     :raises ValueError: If the config isn't a valid JSON object, or a value is missing or invalid.
     """

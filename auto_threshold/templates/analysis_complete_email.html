@@ -29,7 +29,7 @@
 
   <p>
     The automated analysis for sequencing run <tt>{{ sequencing_run_id }}</tt> has completed.
-    Below is a summary of the results for {{ libraries|length }} librar{{ libraries|length > 1 and 'ies' or 'y' }}.
+    Below is a summary of the results for {{ libraries|length }} librar{{ 'y' if libraries|length == 1 else 'ies' }}.
   </p>
 
   <h3>Analysis Results</h3>
@@ -37,25 +37,27 @@
     <thead>
       <tr>
         <th>Library ID</th>
-        <th>QC Status</th>
+        <th>Project</th>
+        <th>Species</th>
+        <th>Species Check</th>
+        <th>Assembly QC</th>
       </tr>
     </thead>
     <tbody>
       {% for library in libraries %}
       <tr>
         <td>{{ library.library_id }}</td>
-        <td class="{{ 'qc-pass' if library.qc_status == 'Pass' else 'qc-fail' }}">
-          {{ library.qc_status }}
-        </td>
+        <td>{{ library.project_id }}</td>
+        <td>{{ library.species }}</td>
+        <td class="{{ {'match': 'qc-pass', 'mismatch': 'qc-fail'}.get(library.species_check, '') }}">{{ library.species_check }}</td>
+        <td class="{{ {'PASS': 'qc-pass', 'FAIL': 'qc-fail'}.get(library.assembly_qc, '') }}">{{ library.assembly_qc }}</td>
       </tr>
       {% endfor %}
     </tbody>
   </table>
 
-  <h3>Analysis Metadata</h3>
-
   <p>
-    Please  contact the bioinformatics team if you have any questions.
+    Please contact the bioinformatics team if you have any questions.
   </p>
 
 </body>

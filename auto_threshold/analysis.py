@@ -10,12 +10,15 @@ import threading
 
 from typing import Optional
 
-from auto_analysis.model import Analysis, AnalysisStatus, Config
+from auto_threshold.model import Analysis, AnalysisStatus, Config
 
 # Files written to a pipeline's output dir, to keep track of its status.
 IN_PROGRESS_FILENAME = 'analysis_in_progress.json'
 COMPLETE_FILENAME = 'analysis_complete.json'
 FAILED_FILENAME = 'analysis_failed.json'
+
+# The run-level QC check, in the sequencing run directory. It's linked to from the output dir.
+QC_CHECK_FILENAME = 'qc_check_complete.json'
 
 # How long nextflow has to cancel its jobs and exit, before it's killed.
 PIPELINE_STOP_TIMEOUT_SECONDS = 120
@@ -41,8 +44,7 @@ def build_pipeline_command(config: Config, analysis: Analysis) -> list[str]:
         'run',
         analysis.pipeline.name,
         '-r', analysis.pipeline.version,
-        '-profile', 'conda',
-        '--cache', config.conda_cache_dir,
+        '-profile', config.nextflow_profile,
         '-work-dir', analysis.work_dir,
         '-with-report', analysis.report_path,
         '-with-trace', analysis.trace_path,
@@ -56,6 +58,40 @@ def build_pipeline_command(config: Config, analysis: Analysis) -> list[str]:
             pipeline_command += ['--' + flag, value]
 
     return list(map(str, pipeline_command))
+
+
+def build_pipeline_env(config: Config, analysis: Analysis) -> dict[str, str]:
+    """
+    Build the environment that the pipeline is run in.
+
+    :param config: Application config.
+    :type config: Config
+    :param analysis: The analysis
+    :type analysis: Analysis
+    :return: Environment variables
+    :rtype: dict[str, str]
+    """
+    settings = {
+        'NXF_VER': analysis.pipeline.nextflow_version,
+        'NXF_CONDA_CACHEDIR': config.conda_cache_dir,
+        'NXF_APPTAINER_CACHEDIR': config.apptainer_cache_dir,
+    }
+
+    return {**os.environ, **{name: str(value) for name, value in settings.items() if value}}
+
+
+def write_inputs(analysis: Analysis) -> None:
+    """
+    Write the samplesheet to the output directory, and link to the run-level QC check.
+
+    :param analysis: The analysis
+    :type analysis: Analysis
+    :return: None
+    :rtype: None
+    """
+    with open(analysis.samplesheet_path, 'w') as f:
+        f.write(analysis.samplesheet)
+    os.symlink(analysis.sequencing_run.directory / QC_CHECK_FILENAME, analysis.outdir / QC_CHECK_FILENAME)
 
 
 def write_json_atomic(path: str, obj: object) -> None:
@@ -129,7 +165,7 @@ def _stop_pipeline(process: subprocess.Popen) -> None:
     process.wait()
 
 
-def _run_command(command: list[str], cwd: str, output_path: str, stop: threading.Event, on_start) -> Optional[int]:
+def _run_command(command: list[str], env: dict[str, str], cwd: str, output_path: str, stop: threading.Event, on_start) -> Optional[int]:
     """
     Run a command, writing its output to a file.
 
@@ -137,7 +173,7 @@ def _run_command(command: list[str], cwd: str, output_path: str, stop: threading
     """
     with open(output_path, 'w') as output:
         # Run it in its own session, so that Ctrl-C is only sent to us, and we decide what to do.
-        process = subprocess.Popen(command, cwd=cwd, stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT, start_new_session=True)
+        process = subprocess.Popen(command, env=env, cwd=cwd, stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT, start_new_session=True)
         try:
             on_start(process.pid)
             while process.poll() is None:
@@ -208,12 +244,13 @@ def run_analysis(config: Config, analysis: Analysis, stop: threading.Event) -> A
 
     try:
         write_in_progress()
+        write_inputs(analysis)
         logging.info({
             "event_type": "analysis_started",
             "sequencing_run_id": sequencing_run_id,
             "pipeline_command": pipeline_command,
         })
-        returncode = _run_command(pipeline_command, work_dir, nextflow_output_path, stop, write_in_progress)
+        returncode = _run_command(pipeline_command, build_pipeline_env(config, analysis), work_dir, nextflow_output_path, stop, write_in_progress)
     except BaseException:
         shutil.rmtree(outdir, ignore_errors=True)
         shutil.rmtree(work_dir, ignore_errors=True)

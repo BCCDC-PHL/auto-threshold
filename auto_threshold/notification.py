@@ -1,22 +1,16 @@
-import argparse
+import csv
 import datetime
-import glob
 import json
 import logging
-import os
 import uuid
-
-from pathlib import Path
 
 import requests
 from requests.auth import HTTPBasicAuth
 
-from jinja2 import Environment, Template
-from jinja2 import BaseLoader
+from jinja2 import BaseLoader, Environment
 from importlib.resources import files
 
-import auto_analysis.parsers as parsers
-from auto_analysis.config import load_config
+from auto_threshold.model import Analysis
 
 # Without a timeout, an unresponsive server would block all analyses.
 REQUEST_TIMEOUT_SECONDS = 30
@@ -72,14 +66,14 @@ def _prepare_email_body(email_data: dict, notification_config: dict):
     sender_email = notification_config['sender_email']
     recipients = notification_config['recipient_email_addresses']
     sequencing_run_id = email_data['sequencing_run_id']
-    subject_tag = notification_config.get('subject_tag', "auto-analysis")
+    subject_tag = notification_config.get('subject_tag', "auto-threshold")
     subject = f"[{subject_tag}] Analysis Complete: {sequencing_run_id}"
 
-    template_path = files("auto_analysis.templates").joinpath("analysis_complete_email.html")
+    template_path = files("auto_threshold.templates").joinpath("analysis_complete_email.html")
     
     template_text = template_path.read_text()
 
-    env = Environment(loader=BaseLoader())
+    env = Environment(loader=BaseLoader(), autoescape=True)
     template = env.from_string(template_text)
 
     body = template.render(email_data)
@@ -98,40 +92,39 @@ def _prepare_email_body(email_data: dict, notification_config: dict):
     return email_request_body
 
 
-def _collect_email_data(analysis_dir: Path) -> dict:
+def _collect_email_data(analysis: Analysis) -> dict:
     """
-    Collect any relevant info needed from the analysis output dir.
+    Collect the results of each library from threshold's `sample_summary.csv`.
 
-    :param analysis_dir: Analysis dir to collect data from
-    :type analysis_dir: Path
+    :param analysis: A completed analysis
+    :type analysis: Analysis
     :return: Data to be included in the email
     :rtype: dict
     """
-    email_data = {}
-    sequencing_run_id = os.path.basename(analysis_dir)
-    email_data['sequencing_run_id'] = sequencing_run_id
-    
-    libraries_by_library_id = {}
-    
-    email_data['libraries'] = []
-    library_ids_sorted = list(sorted(libraries_by_library_id.keys()))
-    for library_id in library_ids_sorted:
-        library_data = libraries_by_library_id[library_id]
-        email_data['libraries'].append(library_data)
-    
+    with open(analysis.outdir / 'summary' / 'sample_summary.csv', 'r', newline='') as f:
+        libraries = [{
+            'library_id': row['sample'],
+            'project_id': row['project_id'],
+            'species': row['sylph_top_species_name'],
+            'species_check': row['sylph_verdict'],
+            'assembly_qc': row['speccheck_overall_qc'],
+        } for row in csv.DictReader(f)]
 
-    return email_data
-    
+    return {
+        'sequencing_run_id': analysis.sequencing_run.sequencing_run_id,
+        'libraries': sorted(libraries, key=lambda library: library['library_id']),
+    }
 
-def send_notification_email(analysis_dir: Path, notification_config: dict):
+
+def send_notification_email(analysis: Analysis, notification_config: dict):
     """
-    Collect relevant data from an analysis output dir
+    Send an email with a summary of a completed analysis.
     """
     access_token = _get_access_token(notification_config)
     if not access_token:
         return None
 
-    email_data = _collect_email_data(analysis_dir)
+    email_data = _collect_email_data(analysis)
     email_body = _prepare_email_body(email_data, notification_config)
     email_url = notification_config['email_url']
     headers = {
@@ -150,16 +143,3 @@ def send_notification_email(analysis_dir: Path, notification_config: dict):
 
     return None
 
-
-
-def main(args):
-    config = load_config(args.config)
-    send_notification_email(args.analysis_outdir, config.notification)
-    
-
-if __name__ == '__main__':
-    parser = argparse.ArgumentParser()
-    parser.add_argument('--analysis-outdir')
-    parser.add_argument('-c', '--config')
-    args = parser.parse_args()
-    main(args)

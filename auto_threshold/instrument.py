@@ -2,15 +2,14 @@ import re
 
 from typing import Optional
 
-from auto_analysis.model import InstrumentType
+from auto_threshold.model import InstrumentType
 
-# Add or remove instrument types here as necessary.
+# These are the instruments that threshold's make_samplesheet.py supports. MiSeq isn't one of them (MiSeq i100 is).
 SEQUENCING_RUN_ID_REGEX_BY_INSTRUMENT_TYPE = {
-    InstrumentType.miseq: r"\d{6}_M\d{5}_\d+_\d{9}-[A-Z0-9]{5}",
     InstrumentType.i100: r"\d{8}_SH\d{5}_\d+_[A-Z0-9]{10}-[A-Z0-9]{3}",
     InstrumentType.nextseq: r"\d{6}_VH\d{5}_\d+_[A-Z0-9]{9}",
     InstrumentType.gridion: r"\d{8}_\d{4}_X[1-5]_[A-Z0-9]+_[a-z0-9]{8}",
-    InstrumentType.promethion: r"\d{8}_\d{4}_P\dS_\d+-\d_[A-Z0-9]+_[a-z0-9]{8}",
+    InstrumentType.promethion: r"\d{8}_\d{4}_P\dS_\d+-[A-Z0-9]+_[A-Z0-9]+_[a-z0-9]{8}",
 }
 
 

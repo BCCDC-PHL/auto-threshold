@@ -1,10 +1,9 @@
 # systemd user service. See "Running as a service" in the README.
-# Replace 'auto-analysis' with the name of your tool throughout, and rename this file to match.
 [Unit]
-Description=Automated analysis of sequence data
+Description=Automated analysis of sequencing runs with threshold
 
 [Service]
-ExecStart=%h/bin/start-auto-analysis
+ExecStart=%h/bin/start-auto-threshold
 WorkingDirectory=%h
 Restart=on-failure
 RestartSec=60

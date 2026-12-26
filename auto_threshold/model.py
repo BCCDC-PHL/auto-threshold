@@ -1,6 +1,7 @@
 from dataclasses import MISSING, dataclass, field, fields
 from enum import StrEnum
 from pathlib import Path
+from typing import Optional
 
 MAX_SCAN_INTERVAL_SECONDS = 365 * 24 * 3600
 
@@ -17,7 +18,6 @@ class InstrumentType(StrEnum):
     """
     Instrument type
     """
-    miseq = "miseq"
     i100 = "i100"
     nextseq = "nextseq"
     gridion = "gridion"
@@ -66,6 +66,8 @@ class Pipeline:
     dependencies: list[PipelineDependency] = field(default_factory=list)
     parameters: dict[str, object] = field(default_factory=dict)
     delete_work_dir: bool = True
+    # Version of nextflow to use (NXF_VER). By default, whichever one is installed.
+    nextflow_version: Optional[str] = None
 
     def __post_init__(self):
         if self.name.count('/') != 1:
@@ -89,21 +91,34 @@ class Config:
     Fields without a default are required. Keys in the config file that don't have a field here are
     ignored, so add a field for any that your tool needs.
     """
-    fastq_by_run_dir: Path
+    run_parent_dirs: list[Path]
     analysis_output_dir: Path
     analysis_work_dir: Path
-    conda_cache_dir: Path
+    # threshold's `scripts/make_samplesheet.py`, and the lookup table that it needs
+    make_samplesheet_script: Path
+    sample_types_file: Path
     pipelines: list[Pipeline]
+    # Sample type for projects that aren't in `sample_types_file`. If there isn't one, sequencing runs that
+    # have any of those projects aren't analyzed until they're added.
+    default_sample_type: Optional[str] = None
+    project_translations_file: Optional[Path] = None
+    excluded_runs_list: Optional[Path] = None
+    nextflow_profile: str = 'conda'
+    conda_cache_dir: Optional[Path] = None
+    apptainer_cache_dir: Optional[Path] = None
     scan_interval_seconds: float = 3600
     analyze_runs_in_reverse_order: bool = False
-    qc_filters: dict = field(default_factory=dict)
     notification: dict = field(default_factory=dict)
 
     def __post_init__(self):
-        self.fastq_by_run_dir = Path(self.fastq_by_run_dir).absolute()
-        self.analysis_output_dir = Path(self.analysis_output_dir).absolute()
-        self.analysis_work_dir = Path(self.analysis_work_dir).absolute()
-        self.conda_cache_dir = Path(self.conda_cache_dir).absolute()
+        if not isinstance(self.run_parent_dirs, list):
+            raise ValueError("run_parent_dirs must be a list")
+        self.run_parent_dirs = [Path(run_parent_dir).absolute() for run_parent_dir in self.run_parent_dirs]
+        for name in ['analysis_output_dir', 'analysis_work_dir', 'make_samplesheet_script', 'sample_types_file']:
+            setattr(self, name, Path(getattr(self, name)).absolute())
+        for name in ['project_translations_file', 'excluded_runs_list', 'conda_cache_dir', 'apptainer_cache_dir']:
+            value = getattr(self, name)
+            setattr(self, name, Path(value).absolute() if value else None)
         self.pipelines = [p if isinstance(p, Pipeline) else Pipeline(**p) for p in self.pipelines]
         self.scan_interval_seconds = float(self.scan_interval_seconds)
         # Also false for NaN
@@ -127,10 +142,10 @@ class Config:
 @dataclass
 class SequencingRun:
     """
-    A sequencing run that is ready to be analyzed.
+    A sequencing run that is ready to be analyzed. `directory` is where the sequencer wrote its output.
     """
     sequencing_run_id: str
-    fastq_directory: Path
+    directory: Path
     instrument_type: InstrumentType
 
     @property
@@ -169,6 +184,12 @@ class Analysis:
     outdir: Path
     work_dir: Path
     parameters: dict[str, object] = field(default_factory=dict)
+    # Contents of the samplesheet, which is written to `samplesheet_path` when the analysis starts.
+    samplesheet: str = ''
+
+    @property
+    def samplesheet_path(self) -> Path:
+        return self.outdir / f"{self.sequencing_run.sequencing_run_id}_samplesheet.csv"
 
     def _nextflow_file(self, suffix: str) -> Path:
         return self.outdir / f"{self.sequencing_run.sequencing_run_id}_{self.pipeline.short_name}_{suffix}"

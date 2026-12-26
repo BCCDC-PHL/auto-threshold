@@ -1,53 +1,39 @@
 {
-    "fastq_by_run_dir": "/path/to/fastq_symlinks_by_run",
+    "run_parent_dirs": [
+        "/path/to/sequencing_runs"
+    ],
     "analysis_output_dir": "/path/to/analysis_by_run",
     "analysis_work_dir": "/path/to/work-dir",
+    "make_samplesheet_script": "/path/to/threshold/scripts/make_samplesheet.py",
+    "sample_types_file": "/path/to/sample_types.csv",
+    "default_sample_type": null,
+    "project_translations_file": null,
+    "excluded_runs_list": null,
+    "nextflow_profile": "conda",
     "conda_cache_dir": "/path/to/.conda/envs",
+    "apptainer_cache_dir": null,
     "notification": {
-	"system_config_file": "/path/to/notification_config.json",
-	"recipient_email_addresses": [
-	    "someone@example.org",
-	    "someone.else@example.org"
-	],
-	"send_notification_emails": true
+        "system_config_file": "/path/to/notification_config.json",
+        "recipient_email_addresses": [
+            "someone@example.org",
+            "someone.else@example.org"
+        ],
+        "send_notification_emails": false
     },
-    "scan_interval_seconds": 60,
+    "scan_interval_seconds": 3600,
     "analyze_runs_in_reverse_order": true,
-    "qc_filters": {
-	"input_fastq": {
-	    "minimum_q30_percent": 75,
-	    "warning_q30_percent": 80
-	},
-	"assemblies": {
-	    "minimum_n50": 10000,
-	    "warning_n50": 20000
-	}
-    },
     "pipelines": [
-	{
-	    "name": "BCCDC-PHL/basic-sequence-qc",
-	    "version": "v0.3.1",
-	    "dependencies": null,
-	    "parameters": {
-		"fastq_input": null,
-		"prefix": null,
-		"outdir": null
-	    }
-	},
-	{
-	    "name": "BCCDC-PHL/routine-assembly",
-	    "version": "v0.4.6",
-	    "dependencies": [
-		{
-		    "pipeline_name": "BCCDC-PHL/basic-sequence-qc",
-		    "pipeline_version": "v0.3.1"
-		}
-	    ],
-	    "parameters": {
-		"samplesheet_input": null,
-		"outdir": null
-	    }
-	}
-
+        {
+            "name": "BCCDC-PHL/threshold",
+            "version": "v0.1.0",
+            "parameters": {
+                "dehost_reference": "/path/to/host_reference.fasta",
+                "sylph_db": "/path/to/database.syldb",
+                "species_id_manifest": "/path/to/species_id_manifest.csv",
+                "checkm2_db": "/path/to/checkm2_db.dmnd",
+                "project_expected_taxids": "/path/to/project_expected_taxids.csv",
+                "reference_genome_cache_dir": "/path/to/reference_genome_cache"
+            }
+        }
     ]
 }

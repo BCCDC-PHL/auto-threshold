@@ -8,10 +8,10 @@ import signal
 import sys
 import threading
 
-import auto_analysis.config
-import auto_analysis.core as core
-from auto_analysis.jsonl_logging import configure_logging
-from auto_analysis.model import Config
+import auto_threshold.config
+import auto_threshold.core as core
+from auto_threshold.jsonl_logging import configure_logging
+from auto_threshold.model import Config
 
 LOG_LEVELS = ['DEBUG', 'INFO', 'WARNING', 'ERROR', 'CRITICAL']
 
@@ -72,7 +72,7 @@ def reload_config(config_path: str, previous: Config) -> Config:
     :rtype: Config
     """
     try:
-        config = auto_analysis.config.load_config(config_path)
+        config = auto_threshold.config.load_config(config_path)
     except Exception:
         logging.exception({"event_type": "load_config_failed", "config_file": os.path.abspath(config_path)})
         return previous
@@ -141,7 +141,7 @@ def main() -> int:
 
     # If the config can't be loaded at startup, there's nothing useful we can do.
     try:
-        config = auto_analysis.config.load_config(args.config)
+        config = auto_threshold.config.load_config(args.config)
     except Exception:
         logging.critical({"event_type": "load_config_failed", "config_file": os.path.abspath(args.config)}, exc_info=True)
         return 1
@@ -155,7 +155,7 @@ def main() -> int:
             try:
                 config = run_scan(args.config, config, stop)
             except Exception:
-                # Eg. the fastq or output dir is temporarily unavailable.
+                # Eg. the sequencing run or output dir is temporarily unavailable.
                 # Log it and try again on the next scan.
                 logging.exception({"event_type": "scan_failed"})
                 scan_failed = True
