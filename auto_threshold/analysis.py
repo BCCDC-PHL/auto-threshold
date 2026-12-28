@@ -52,6 +52,8 @@ def build_pipeline_command(config: Config, analysis: Analysis) -> list[str]:
         '-with-report', analysis.report_path,
         '-with-timeline', analysis.timeline_path,
     ]
+    if config.nextflow_config:
+        pipeline_command += ['-c', config.nextflow_config]
 
     for flag, value in analysis.parameters.items():
         if value is None:
