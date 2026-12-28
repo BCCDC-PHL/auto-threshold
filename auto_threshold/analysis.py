@@ -31,6 +31,9 @@ def build_pipeline_command(config: Config, analysis: Analysis) -> list[str]:
     """
     Builds the pipeline command to be executed.
 
+    Don't use `-with-trace`: threshold reads its own trace file at the end, to write the list of tasks that failed.
+    It doesn't find it if it's been moved, and `failed_tasks.tsv` isn't written.
+
     :param config: Application config.
     :type config: Config
     :param analysis: The analysis
@@ -47,7 +50,6 @@ def build_pipeline_command(config: Config, analysis: Analysis) -> list[str]:
         '-profile', config.nextflow_profile,
         '-work-dir', analysis.work_dir,
         '-with-report', analysis.report_path,
-        '-with-trace', analysis.trace_path,
         '-with-timeline', analysis.timeline_path,
     ]
 

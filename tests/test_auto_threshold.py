@@ -330,6 +330,13 @@ class TestInputs(AutoAnalysisTestCase):
                 [run_dir, *types, '--default-sample-type', 'unknown', '--project-translations', '/translations.csv'],
             ], [json.loads(line) for line in f])
 
+    def test_trace_file_is_not_moved(self):
+        # threshold wouldn't find it, and would leave out failed_tasks.tsv.
+        self.add_run(RUN_1)
+        self.scan()
+        with open(os.path.join(self.dir, 'calls.txt')) as f:
+            self.assertNotIn('-with-trace', f.read())
+
     def test_nextflow_environment(self):
         self.config.update({'conda_cache_dir': '/conda', 'nextflow_profile': 'apptainer', 'apptainer_cache_dir': '/images'})
         self.config['pipelines'][0]['nextflow_version'] = '25.10.4'

@@ -93,7 +93,7 @@ These are added to the pipeline's outputs:
 ├── analysis_complete.json                 # See 'Analysis status'
 ├── qc_check_complete.json                 # Link to the run-level QC check
 ├── <SEQUENCING_RUN_ID>_samplesheet.csv    # The samplesheet that was used
-└── <SEQUENCING_RUN_ID>_threshold_*        # Nextflow's log, trace, report and timeline
+└── <SEQUENCING_RUN_ID>_threshold_*        # Nextflow's log, report and timeline
 ```
 
 # Logging
