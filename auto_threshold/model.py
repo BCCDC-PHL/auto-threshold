@@ -199,10 +199,6 @@ class Analysis:
         return self._nextflow_file('report.html')
 
     @property
-    def trace_path(self) -> Path:
-        return self._nextflow_file('trace.tsv')
-
-    @property
     def timeline_path(self) -> Path:
         return self._nextflow_file('timeline.html')
 
