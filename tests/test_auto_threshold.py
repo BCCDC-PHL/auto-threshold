@@ -337,6 +337,20 @@ class TestInputs(AutoAnalysisTestCase):
         with open(os.path.join(self.dir, 'calls.txt')) as f:
             self.assertNotIn('-with-trace', f.read())
 
+    def test_nextflow_config(self):
+        self.config['nextflow_config'] = self.write('cluster.config', '')
+        self.write_config()
+        self.add_run(RUN_1)
+        self.scan()
+        with open(os.path.join(self.dir, 'calls.txt')) as f:
+            self.assertIn(f"-c {self.config['nextflow_config']}", f.read())
+
+    def test_no_nextflow_config(self):
+        self.add_run(RUN_1)
+        self.scan()
+        with open(os.path.join(self.dir, 'calls.txt')) as f:
+            self.assertNotIn(' -c ', f.read())
+
     def test_nextflow_environment(self):
         self.config.update({'conda_cache_dir': '/conda', 'nextflow_profile': 'apptainer', 'apptainer_cache_dir': '/images'})
         self.config['pipelines'][0]['nextflow_version'] = '25.10.4'

@@ -10,6 +10,7 @@
     "project_translations_file": null,
     "excluded_runs_list": null,
     "nextflow_profile": "conda",
+    "nextflow_config": null,
     "conda_cache_dir": "/path/to/.conda/envs",
     "apptainer_cache_dir": null,
     "notification": {

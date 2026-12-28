@@ -44,6 +44,7 @@ Copy [`config_template.json`](config_template.json) and edit it. The config is r
 | `project_translations_file` | Path to a CSV of project IDs to replace, with `samplesheet_project_id` and `translated_project_id` columns (optional) |
 | `excluded_runs_list` | Path to a file with one sequencing run ID per line. These aren't analyzed. Anything after a `#` or a comma is ignored (optional) |
 | `nextflow_profile` | Profile to run the pipeline with (default: `conda`) |
+| `nextflow_config` | Path to an extra nextflow config file, passed to the pipeline with `-c`. Use it for settings that are specific to your cluster (see below) (optional) |
 | `conda_cache_dir`, `apptainer_cache_dir` | Where nextflow keeps conda environments and apptainer images (optional) |
 | `scan_interval_seconds` | Time to wait between scans (default: 3600) |
 | `analyze_runs_in_reverse_order` | Analyze the newest sequencing runs first (default: `false`) |
@@ -53,6 +54,18 @@ Copy [`config_template.json`](config_template.json) and edit it. The config is r
 Use absolute paths in the pipeline's parameters. Always set `reference_genome_cache_dir`: by default it's in the work directory, which is deleted.
 
 threshold doesn't have a release yet. Until it does, use a branch name as the version (eg. `main`, which writes to `threshold-main-output`). Nextflow doesn't update a branch that it's already downloaded, so run `nextflow pull BCCDC-PHL/threshold -r main` to update it.
+
+## Resource limits
+
+Use `nextflow_config` to tell the pipeline how much memory your largest node has. No task asks for more than this, including when it's retried:
+
+```groovy
+process {
+    resourceLimits = [ memory: 180.GB ]
+}
+```
+
+It must be more than kraken2 needs for your largest database, which is about the size of its `hash.k2d` + 10% + 8 GB.
 
 ## Sample types
 
