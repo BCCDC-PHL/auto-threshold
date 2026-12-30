@@ -104,7 +104,22 @@ See [threshold's documentation](https://github.com/BCCDC-PHL/threshold/blob/main
 
 ## Other settings for each project
 
-Expected species, reference genomes, databases and QC criteria for each project aren't in this file. threshold has its own files for those (eg. `project_expected_taxids`), which are set in the pipeline's `parameters`.
+Expected species, reference genomes, databases and QC cutoffs for each project aren't in this file. threshold has its own files for those (eg. `project_expected_taxids`), which are set in the pipeline's `parameters`.
+
+For QC cutoffs, set `qc_rules` to the path of a CSV file:
+
+```json
+"parameters": {
+    "qc_rules": "/path/to/qc_rules.csv"
+}
+```
+
+- It only needs rows for cutoffs that are different from the pipeline's defaults. A file with only the header is fine.
+- Changes to the file apply to analyses that start after that. Sequencing runs that have already been analyzed aren't analyzed again.
+- A mistake in the file makes every analysis fail when it starts. After fixing it, delete the output directory of each one that failed (it has an `analysis_failed.json`), because they aren't tried again automatically.
+- To use the defaults, leave `qc_rules` out. Don't set it to `null`.
+
+See [threshold's documentation](https://github.com/BCCDC-PHL/threshold/blob/main/docs/usage.md#qc-rules) for the format.
 
 # Which sequencing runs are analyzed
 
