@@ -102,6 +102,8 @@ class Config:
     # have any of those projects aren't analyzed until they're added.
     default_sample_type: Optional[str] = None
     project_translations_file: Optional[Path] = None
+    # Which samples are controls, by patterns that match their IDs
+    control_patterns_file: Optional[Path] = None
     excluded_runs_list: Optional[Path] = None
     nextflow_profile: str = 'conda'
     # Extra nextflow config file (`-c`), eg. for the cluster's resource limits.
@@ -118,7 +120,7 @@ class Config:
         self.run_parent_dirs = [Path(run_parent_dir).absolute() for run_parent_dir in self.run_parent_dirs]
         for name in ['analysis_output_dir', 'analysis_work_dir', 'make_samplesheet_script', 'sample_types_file']:
             setattr(self, name, Path(getattr(self, name)).absolute())
-        for name in ['project_translations_file', 'excluded_runs_list', 'nextflow_config', 'conda_cache_dir', 'apptainer_cache_dir']:
+        for name in ['project_translations_file', 'control_patterns_file', 'excluded_runs_list', 'nextflow_config', 'conda_cache_dir', 'apptainer_cache_dir']:
             value = getattr(self, name)
             setattr(self, name, Path(value).absolute() if value else None)
         self.pipelines = [p if isinstance(p, Pipeline) else Pipeline(**p) for p in self.pipelines]
