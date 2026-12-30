@@ -16,8 +16,8 @@ class SamplesheetError(Exception):
 def make_samplesheet(config: Config, sequencing_run: SequencingRun) -> str:
     """
     Make threshold's samplesheet for a sequencing run, with the script that comes with the pipeline. It finds the fastq files
-    and the project of each sample, and looks up the projects in the sample types file. That's read every time, so
-    changes to it take effect right away.
+    and the project of each sample, and looks up the projects in the sample types file. The files that it's given are read every time, so
+    changes to them take effect right away.
 
     :param config: Application config.
     :type config: Config
@@ -35,6 +35,8 @@ def make_samplesheet(config: Config, sequencing_run: SequencingRun) -> str:
         command += ['--default-sample-type', config.default_sample_type]
     if config.project_translations_file:
         command += ['--project-translations', config.project_translations_file]
+    if config.control_patterns_file:
+        command += ['--control-patterns', config.control_patterns_file]
 
     try:
         result = subprocess.run(list(map(str, command)), stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=TIMEOUT_SECONDS)

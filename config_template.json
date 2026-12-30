@@ -8,6 +8,7 @@
     "sample_types_file": "/path/to/sample_types.csv",
     "default_sample_type": null,
     "project_translations_file": null,
+    "control_patterns_file": null,
     "excluded_runs_list": null,
     "nextflow_profile": "conda",
     "nextflow_config": null,

@@ -322,12 +322,12 @@ class TestInputs(AutoAnalysisTestCase):
         types = ['--sample-types', self.config['sample_types_file']]
         make_samplesheet(Config.from_dict(self.config), sequencing_run)
         make_samplesheet(Config.from_dict({
-            **self.config, 'default_sample_type': 'unknown', 'project_translations_file': '/translations.csv',
+            **self.config, 'default_sample_type': 'unknown', 'project_translations_file': '/translations.csv', 'control_patterns_file': '/controls.csv',
         }), sequencing_run)
         with open(os.path.join(self.dir, 'samplesheet_calls.txt')) as f:
             self.assertEqual([
                 [run_dir, *types],
-                [run_dir, *types, '--default-sample-type', 'unknown', '--project-translations', '/translations.csv'],
+                [run_dir, *types, '--default-sample-type', 'unknown', '--project-translations', '/translations.csv', '--control-patterns', '/controls.csv'],
             ], [json.loads(line) for line in f])
 
     def test_trace_file_is_not_moved(self):

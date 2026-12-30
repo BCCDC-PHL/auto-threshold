@@ -42,6 +42,7 @@ Copy [`config_template.json`](config_template.json) and edit it. The config is r
 | `sample_types_file` | Path to the lookup table of sample types (see below) |
 | `default_sample_type` | Sample type for projects that aren't in the lookup table (default: none) |
 | `project_translations_file` | Path to a CSV of project IDs to replace, with `samplesheet_project_id` and `translated_project_id` columns (optional) |
+| `control_patterns_file` | Path to a CSV of patterns that say which samples are controls (see below) (optional) |
 | `excluded_runs_list` | Path to a file with one sequencing run ID per line. These aren't analyzed. Anything after a `#` or a comma is ignored (optional) |
 | `nextflow_profile` | Profile to run the pipeline with (default: `conda`) |
 | `nextflow_config` | Path to an extra nextflow config file, passed to the pipeline with `-c`. Use it for settings that are specific to your cluster (see below) (optional) |
@@ -83,6 +84,25 @@ assay_development,skip
 - With a `default_sample_type`, it's analyzed, and a warning is logged.
 - Changing the file doesn't affect sequencing runs that have already been analyzed.
 - If all of a sequencing run's projects are skipped, there's nothing to analyze, and the error is logged on every scan. Add the sequencing run to `excluded_runs_list` to stop that.
+
+## Controls
+
+`control_patterns_file` has the patterns for each project's positive and negative controls. They're regular expressions that have to match the whole sample ID:
+
+```csv
+project_id,pattern,control,expected_taxid
+routine_testing,NTC-\d+,negative,
+routine_testing,ATCC.*,positive,562
+```
+
+- `expected_taxid` is optional, for positive controls that aren't one of the project's expected species.
+- A mistake in the file, such as an invalid pattern, stops all sequencing runs from being analyzed until it's fixed. `make_samplesheet_failed` is logged, with the reason.
+- The controls that were found are logged with `samplesheet_created`, and so are projects that have patterns but no matching samples.
+- It needs a version of `make_samplesheet_script` and of the pipeline that supports controls.
+
+See [threshold's documentation](https://github.com/BCCDC-PHL/threshold/blob/main/docs/usage.md#controls) for the details.
+
+## Other settings for each project
 
 Expected species, reference genomes, databases and QC criteria for each project aren't in this file. threshold has its own files for those (eg. `project_expected_taxids`), which are set in the pipeline's `parameters`.
 
