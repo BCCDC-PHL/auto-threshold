@@ -98,9 +98,9 @@ class Config:
     make_samplesheet_script: Path
     sample_types_file: Path
     pipelines: list[Pipeline]
-    # Sample type for projects that aren't in `sample_types_file`. If there isn't one, sequencing runs that
-    # have any of those projects aren't analyzed until they're added.
-    default_sample_type: Optional[str] = None
+    # Sample type for projects that aren't in `sample_types_file`, and samples that have no project. If it's None,
+    # sequencing runs that have any of those aren't analyzed until they're added.
+    default_sample_type: Optional[str] = 'unknown'
     project_translations_file: Optional[Path] = None
     # Which samples are controls, by patterns that match their IDs
     control_patterns_file: Optional[Path] = None

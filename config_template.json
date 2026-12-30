@@ -6,7 +6,7 @@
     "analysis_work_dir": "/path/to/work-dir",
     "make_samplesheet_script": "/path/to/threshold/scripts/make_samplesheet.py",
     "sample_types_file": "/path/to/sample_types.csv",
-    "default_sample_type": null,
+    "default_sample_type": "unknown",
     "project_translations_file": null,
     "control_patterns_file": null,
     "excluded_runs_list": null,

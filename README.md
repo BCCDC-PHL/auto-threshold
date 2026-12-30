@@ -40,7 +40,7 @@ Copy [`config_template.json`](config_template.json) and edit it. The config is r
 | `analysis_work_dir` | Directory for nextflow's work directories |
 | `make_samplesheet_script` | Path to threshold's `scripts/make_samplesheet.py` |
 | `sample_types_file` | Path to the lookup table of sample types (see below) |
-| `default_sample_type` | Sample type for projects that aren't in the lookup table (default: none) |
+| `default_sample_type` | Sample type for projects that aren't in the lookup table (default: `unknown`). `null` means that their sequencing runs aren't analyzed (see below) |
 | `project_translations_file` | Path to a CSV of project IDs to replace, with `samplesheet_project_id` and `translated_project_id` columns (optional) |
 | `control_patterns_file` | Path to a CSV of patterns that say which samples are controls (see below) (optional) |
 | `excluded_runs_list` | Path to a file with one sequencing run ID per line. These aren't analyzed. Anything after a `#` or a comma is ignored (optional) |
@@ -80,8 +80,8 @@ assay_development,skip
 ```
 
 - The sample types are the ones that threshold supports: `isolate`, `metagenomic`, `amplicon_16s`, `amplicon_tiling`, `amplicon_targeted` or `unknown`. Use `skip` to leave a project's samples out.
-- If a sequencing run has a project that isn't in the file, and there's no `default_sample_type`, it isn't analyzed. `make_samplesheet_failed` is logged, with the names of the projects. It's analyzed on the next scan after they've been added.
-- With a `default_sample_type`, it's analyzed, and a warning is logged.
+- Samples from a project that isn't in the file, or with no project, are `unknown`. The pipeline assumes nothing about what those are: it does the read QC, removes host reads and identifies the species, but doesn't assemble them. A warning is logged with the names of the projects, which helps to find typos.
+- If `default_sample_type` is `null`, a sequencing run that has any of those isn't analyzed. `make_samplesheet_failed` is logged, with the names of the projects. It's analyzed on the next scan after they've been added.
 - Changing the file doesn't affect sequencing runs that have already been analyzed.
 - If all of a sequencing run's projects are skipped, there's nothing to analyze, and the error is logged on every scan. Add the sequencing run to `excluded_runs_list` to stop that.
 

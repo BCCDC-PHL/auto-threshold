@@ -320,6 +320,7 @@ class TestInputs(AutoAnalysisTestCase):
         run_dir = os.path.join(self.dir, 'runs', RUN_1)
         sequencing_run = SequencingRun(RUN_1, Path(run_dir), InstrumentType.nextseq)
         types = ['--sample-types', self.config['sample_types_file']]
+        make_samplesheet(Config.from_dict({**self.config, 'default_sample_type': None}), sequencing_run)
         make_samplesheet(Config.from_dict(self.config), sequencing_run)
         make_samplesheet(Config.from_dict({
             **self.config, 'default_sample_type': 'unknown', 'project_translations_file': '/translations.csv', 'control_patterns_file': '/controls.csv',
@@ -327,6 +328,7 @@ class TestInputs(AutoAnalysisTestCase):
         with open(os.path.join(self.dir, 'samplesheet_calls.txt')) as f:
             self.assertEqual([
                 [run_dir, *types],
+                [run_dir, *types, '--default-sample-type', 'unknown'],
                 [run_dir, *types, '--default-sample-type', 'unknown', '--project-translations', '/translations.csv', '--control-patterns', '/controls.csv'],
             ], [json.loads(line) for line in f])
 
@@ -543,7 +545,7 @@ class TestConfig(AutoAnalysisTestCase):
         config = auto_threshold.config.load_config(path)
         # threshold-qc-collector looks for this
         self.assertEqual('threshold-v0.1-output', config.pipelines[0].output_dirname)
-        self.assertIsNone(config.default_sample_type)
+        self.assertEqual('unknown', config.default_sample_type)
         self.assertIsNone(config.excluded_runs_list)
 
     def test_notification_system_config(self):
